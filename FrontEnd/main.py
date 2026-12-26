@@ -40,68 +40,42 @@ async def serve_frontend():
     return {"status": f"Could not find {FRONTEND_HTML}"}
 
 @app.post("/scan-apk")
-async def scan_apk(
-    file: UploadFile = File(...),
-    expected_type: str = Form("general"),
-):
-    if not file.filename.lower().endswith(".apk"):
-        raise HTTPException(status_code=400, detail="Please upload a valid .apk file.")
-
-    content = await file.read()
-    file_hash = hashlib.sha256(content).hexdigest()
-
-    tmp_path = None
+async def scan_apk(file: UploadFile = File(...)):
     try:
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".apk") as tmp:
-            tmp.write(content)
-            tmp_path = tmp.name
+        content = await file.read()
+        sha256_hash = hashlib.sha256(content).hexdigest()
 
-        apk = APK(tmp_path)
-        package_name = apk.package or "Unknown"
+        apk = APK(content, raw=True)
         app_name = apk.application or file.filename
-        permissions = apk.get_permissions() or []
+        pkg = apk.package or "unknown"
+        perms = apk.get_permissions() or []
 
         flags = []
-
-        # 1. Check dangerous permissions
-        for perm in permissions:
-            if perm in DANGEROUS_PERMISSIONS:
-                flags.append({
-                    "permission": perm.split(".")[-1],
-                    "reason": DANGEROUS_PERMISSIONS[perm],
-                })
-
-        # 2. Check fake-app impersonation
-        lower_name = file.filename.lower()
-        for keyword, official_pkg in KNOWN_APPS.items():
-            if keyword in lower_name and package_name != official_pkg:
+        lower_name = (file.filename or "").lower()
+        for brand, real_pkg in KNOWN_APPS.items():
+            if brand in lower_name and pkg != real_pkg:
                 flags.append({
                     "permission": "FAKE_APP_IMPERSONATION",
-                    "reason": f"Filename claims to be '{keyword}', but package ID is '{package_name}' instead of '{official_pkg}'.",
+                    "reason": f"Filename claims to be '{brand}', but package ID is '{pkg}' instead of '{real_pkg}'."
                 })
 
-        # 3. Determine risk level
-        risk_level = "LOW"
-        if any(f["permission"] in ("FAKE_APP_IMPERSONATION", "READ_SMS", "RECEIVE_SMS", "BIND_ACCESSIBILITY_SERVICE") for f in flags):
-            risk_level = "HIGH"
-        elif len(flags) >= 2:
-            risk_level = "MEDIUM"
+        for p in perms:
+            short_p = p.split(".")[-1]
+            if short_p in DANGEROUS_PERMISSIONS:
+                flags.append({"permission": short_p, "reason": DANGEROUS_PERMISSIONS[short_p]})
+
+        risk_level = "HIGH" if len(flags) >= 2 else ("MEDIUM" if len(flags) == 1 else "LOW")
 
         return {
             "app_name": app_name,
-            "package_name": package_name,
-            "sha256": file_hash,
+            "package_name": pkg,
+            "sha256": sha256_hash,
             "risk_level": risk_level,
-            "total_permissions": len(permissions),
-            "flags": flags,
-            "all_permissions": permissions,
+            "total_permissions": len(perms),
+            "flags": flags
         }
-
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to parse APK: {str(e)}")
-    finally:
-        if tmp_path and os.path.exists(tmp_path):
-            os.remove(tmp_path)
+        raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {str(e)}")
 
 
 @app.post("/unwrap-url")
