@@ -1,0 +1,3432 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TapTwice — Static File &amp; Link Triage</title>
+  <meta name="description" content="Zero-execution, in-memory static triage engine for suspicious APKs, archives, PDFs, Office documents, and shortened links." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2310b981' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l7 3v5c0 4.8-3 8.8-7 10-4-1.2-7-5.2-7-10V6l7-3z'/%3E%3Cpath d='M9 12.2l2 2 4-4.2'/%3E%3C/svg%3E" />
+  <style>
+    /* =====================================================================
+       Design System — Matte Obsidian & Restrained Emerald
+       Zero external CDN dependencies for reliable offline hackathon demos.
+       ===================================================================== */
+    :root {
+      --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: "JetBrains Mono", "SF Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+      --radius-pill: 999px;
+
+      --bg: #080b0a;
+      --surface: #0f1412;
+      --surface-2: #141a18;
+      --surface-hover: #18201d;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+
+      --text: #f2f5f3;
+      --text-muted: #9aa8a0;
+      --text-subtle: #66756d;
+
+      --accent: #10b981;
+      --accent-hover: #0ea572;
+      --accent-ink: #04130d;
+      --accent-soft: rgba(16, 185, 129, 0.10);
+      --accent-border: rgba(16, 185, 129, 0.28);
+
+      --danger: #ef4444;
+      --danger-soft: rgba(239, 68, 68, 0.10);
+      --danger-border: rgba(239, 68, 68, 0.28);
+      --danger-text: #fca5a5;
+
+      --warn: #f59e0b;
+      --warn-soft: rgba(245, 158, 11, 0.10);
+      --warn-border: rgba(245, 158, 11, 0.28);
+      --warn-text: #fcd34d;
+
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+      --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+
+    html[data-theme="light"] {
+      --bg: #f5f7f6;
+      --surface: #ffffff;
+      --surface-2: #f0f3f1;
+      --surface-hover: #e7ece9;
+      --border: rgba(15, 23, 20, 0.09);
+      --border-strong: rgba(15, 23, 20, 0.16);
+
+      --text: #0f1714;
+      --text-muted: #4c5c54;
+      --text-subtle: #73827a;
+
+      --accent: #059669;
+      --accent-hover: #047857;
+      --accent-ink: #ffffff;
+      --accent-soft: rgba(5, 150, 105, 0.08);
+      --accent-border: rgba(5, 150, 105, 0.28);
+
+      --danger: #dc2626;
+      --danger-soft: rgba(220, 38, 38, 0.08);
+      --danger-border: rgba(220, 38, 38, 0.24);
+      --danger-text: #991b1b;
+
+      --warn: #d97706;
+      --warn-soft: rgba(217, 119, 6, 0.09);
+      --warn-border: rgba(217, 119, 6, 0.26);
+      --warn-text: #92400e;
+
+      --shadow-sm: 0 1px 2px rgba(15, 23, 20, 0.04);
+      --shadow-md: 0 8px 24px rgba(15, 23, 20, 0.06);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    button, input {
+      font-family: inherit;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* =====================================================================
+       Top Navigation
+       ===================================================================== */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: color-mix(in srgb, var(--bg) 97%, transparent);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    button:focus:not(:focus-visible),
+    input:focus:not(:focus-visible),
+    [role="button"]:focus:not(:focus-visible) {
+      outline: none;
+    }
+
+    button:focus-visible,
+    [role="button"]:focus-visible {
+      outline: 2px solid var(--accent-border);
+      outline-offset: 2px;
+    }
+
+    .topbar-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+      flex-shrink: 0;
+    }
+
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      display: grid;
+      place-items: center;
+      color: var(--accent);
+    }
+
+    .brand-version {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-subtle);
+      padding: 2px 6px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      margin-left: 2px;
+    }
+
+    .nav-tabs {
+      display: inline-flex;
+      align-items: center;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .nav-tab {
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 14px;
+      border-radius: 7px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .nav-tab:hover {
+      color: var(--text);
+    }
+
+    .nav-tab.is-active {
+      background: var(--surface-2);
+      color: var(--text);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .engine-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--text-muted);
+      padding: 5px 10px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      white-space: nowrap;
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+
+    .icon-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .icon-btn:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+      background: var(--surface-2);
+    }
+
+    /* =====================================================================
+       Main Container & Intro Header
+       ===================================================================== */
+    .container {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 36px 24px 64px;
+      flex: 1;
+    }
+
+    .page-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 24px;
+      padding-bottom: 28px;
+      margin-bottom: 28px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .page-title {
+      margin: 0;
+      font-size: clamp(26px, 3.2vw, 34px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+    }
+
+    .page-subtitle {
+      margin: 8px 0 0;
+      color: var(--text-muted);
+      font-size: 15px;
+      max-width: 560px;
+    }
+
+    .spec-row {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--text-subtle);
+      font-family: var(--font-mono);
+    }
+
+    .spec-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .spec-item svg {
+      color: var(--accent);
+    }
+
+    /* =====================================================================
+       Panels & Layout Grid
+       ===================================================================== */
+    .view-panel {
+      display: none;
+    }
+
+    .view-panel.is-active {
+      display: block;
+      animation: fadeIn 0.18s ease-out;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .workspace-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 380px) minmax(0, 1fr);
+      gap: 24px;
+      align-items: start;
+    }
+
+    @media (min-width: 921px) {
+      .workspace-grid > aside {
+        position: sticky;
+        top: 84px;
+      }
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .panel-pad {
+      padding: 22px;
+    }
+
+    .panel-label {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-subtle);
+      margin: 0 0 14px;
+    }
+
+    /* =====================================================================
+       File Dropzone & Controls
+       ===================================================================== */
+    .dropzone {
+      border: 1.5px dashed var(--border-strong);
+      border-radius: var(--radius-md);
+      background: var(--surface-2);
+      padding: 34px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.18s ease, background-color 0.18s ease;
+    }
+
+    .dropzone:hover,
+    .dropzone.is-dragover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .dropzone-icon {
+      width: 44px;
+      height: 44px;
+      margin: 0 auto 14px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+      color: var(--accent);
+    }
+
+    .dropzone-title {
+      font-size: 14px;
+      font-weight: 600;
+      margin: 0 0 4px;
+      color: var(--text);
+    }
+
+    .dropzone-sub {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin: 0;
+    }
+
+    .ext-chips {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 14px;
+    }
+
+    .ext-chip {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+    }
+
+    .ext-chip--accent {
+      color: var(--accent);
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+    }
+
+    .selected-file {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .selected-file.is-visible {
+      display: flex;
+    }
+
+    .selected-file-info {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .selected-file-name {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .selected-file-meta {
+      font-size: 11.5px;
+      color: var(--text-subtle);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 10px 16px;
+      border-radius: var(--radius-md);
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-muted);
+      border-color: var(--border);
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      background: var(--surface-2);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    .btn-sm {
+      font-size: 12px;
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+    }
+
+    .btn-full {
+      width: 100%;
+      margin-top: 14px;
+    }
+
+    /* Sample Presets */
+    .sample-section {
+      margin-top: 20px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+    }
+
+    .sample-title {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-subtle);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin: 0 0 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .sample-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .sample-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 12.5px;
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .sample-btn:hover {
+      background: var(--surface-2);
+      border-color: var(--border-strong);
+    }
+
+    .sample-btn-name {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tag {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      padding: 2px 7px;
+      border-radius: var(--radius-pill);
+      flex-shrink: 0;
+      text-transform: uppercase;
+    }
+
+    .tag--high {
+      background: var(--danger-soft);
+      color: var(--danger-text);
+      border: 1px solid var(--danger-border);
+    }
+
+    .tag--medium {
+      background: var(--warn-soft);
+      color: var(--warn-text);
+      border: 1px solid var(--warn-border);
+    }
+
+    .tag--low {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--accent-border);
+    }
+
+    /* Recent Session History */
+    .history-section {
+      margin-top: 20px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      display: none;
+    }
+
+    .history-section.is-visible {
+      display: block;
+    }
+
+    /* Error / Loading States */
+    .inline-error {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: var(--danger-soft);
+      border: 1px solid var(--danger-border);
+      color: var(--danger-text);
+      font-size: 12.5px;
+      display: none;
+    }
+
+    .inline-error.is-visible {
+      display: block;
+    }
+
+    .loading-state {
+      display: none;
+      padding: 64px 24px;
+      text-align: center;
+    }
+
+    .loading-state.is-visible {
+      display: block;
+    }
+
+    .spinner {
+      width: 28px;
+      height: 28px;
+      margin: 0 auto 14px;
+      border: 2.5px solid var(--border-strong);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Empty Report State */
+    .empty-state {
+      padding: 40px 32px;
+    }
+
+    .empty-head {
+      max-width: 460px;
+      margin-bottom: 28px;
+    }
+
+    .empty-title {
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      margin: 0 0 6px;
+    }
+
+    .empty-sub {
+      font-size: 13.5px;
+      color: var(--text-muted);
+      margin: 0;
+    }
+
+    .check-matrix {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      border-top: 1px solid var(--border);
+    }
+
+    .check-cell {
+      padding: 18px 20px 18px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .check-cell:nth-child(even) {
+      padding-left: 20px;
+      padding-right: 0;
+      border-left: 1px solid var(--border);
+    }
+
+    .check-cell-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .check-cell-head svg {
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .check-cell-desc {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin: 0;
+      line-height: 1.45;
+    }
+
+    /* =====================================================================
+       Verdict Report View
+       ===================================================================== */
+    .report-view {
+      display: none;
+    }
+
+    .report-view.is-visible {
+      display: block;
+    }
+
+    .verdict-header {
+      padding: 24px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 20px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: nowrap;
+    }
+
+    .verdict-left {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .score-gauge {
+      position: relative;
+      width: 72px;
+      height: 72px;
+      flex-shrink: 0;
+    }
+
+    .score-gauge svg {
+      width: 72px;
+      height: 72px;
+      transform: rotate(-90deg);
+    }
+
+    .gauge-track {
+      fill: none;
+      stroke: var(--border-strong);
+      stroke-width: 5.5;
+    }
+
+    .gauge-fill {
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 5.5;
+      stroke-linecap: round;
+      transition: stroke-dashoffset 0.55s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.25s ease;
+    }
+
+    .gauge-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+    }
+
+    .gauge-value {
+      font-family: var(--font-mono);
+      font-size: 19px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .gauge-max {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: var(--text-subtle);
+      margin-top: 2px;
+    }
+
+    .verdict-eyebrow {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-subtle);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+
+    .verdict-title {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+    }
+
+    .verdict-summary {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .verdict-actions {
+      display: flex;
+      gap: 8px;
+      flex-shrink: 0;
+      align-items: center;
+    }
+
+    /* Pipeline Status Bar */
+    .pipeline-bar {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-2);
+    }
+
+    .pipe-step {
+      padding: 11px 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 500;
+      border-right: 1px solid var(--border);
+    }
+
+    .pipe-step:last-child {
+      border-right: 0;
+    }
+
+    .pipe-dot {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .pipe-dot--pass {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .pipe-dot--warn {
+      background: var(--warn-soft);
+      color: var(--warn);
+    }
+
+    .pipe-dot--fail {
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    .pipe-meta {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.2;
+      min-width: 0;
+    }
+
+    .pipe-label {
+      color: var(--text);
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pipe-state {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-subtle);
+    }
+
+    /* Metadata Table (Hairline, Not Nested Boxes) */
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      border-bottom: 1px solid var(--border);
+    }
+
+    .meta-cell {
+      padding: 14px 24px;
+      border-bottom: 1px solid var(--border);
+      min-width: 0;
+    }
+
+    .meta-cell:nth-child(even) {
+      border-left: 1px solid var(--border);
+    }
+
+    .meta-cell:nth-last-child(-n+2) {
+      border-bottom: 0;
+    }
+
+    .meta-key {
+      font-size: 11px;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-subtle);
+      margin-bottom: 3px;
+    }
+
+    .meta-val {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .hash-row {
+      padding: 12px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .hash-content {
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .hash-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-subtle);
+      flex-shrink: 0;
+    }
+
+    .hash-value {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Findings / Threat Indicators */
+    .report-section {
+      padding: 20px 24px;
+    }
+
+    .report-section + .report-section {
+      border-top: 1px solid var(--border);
+    }
+
+    .section-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+
+    .section-heading {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .count-badge {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 1px 7px;
+      border-radius: var(--radius-pill);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+    }
+
+    .filter-pills {
+      display: inline-flex;
+      gap: 4px;
+    }
+
+    .filter-pill {
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 3px 9px;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+    }
+
+    .filter-pill.is-active {
+      background: var(--surface-2);
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    .flags-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .flag-item {
+      display: grid;
+      grid-template-columns: 10px minmax(0, 1fr) auto;
+      gap: 14px;
+      padding: 13px 0;
+      border-top: 1px solid var(--border);
+      align-items: start;
+    }
+
+    .flag-item:first-child {
+      border-top: 0;
+      padding-top: 4px;
+    }
+
+    .flag-item:last-child {
+      padding-bottom: 4px;
+    }
+
+    .flag-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-top: 6px;
+    }
+
+    .flag-dot--high { background: var(--danger); }
+    .flag-dot--medium { background: var(--warn); }
+
+    .flag-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
+      margin: 0 0 2px;
+    }
+
+    .flag-reason {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin: 0 0 4px;
+      line-height: 1.45;
+    }
+
+    .flag-code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-subtle);
+    }
+
+    .clean-banner {
+      padding: 18px;
+      border-radius: var(--radius-md);
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--text);
+      font-size: 13px;
+    }
+
+    .clean-banner svg {
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    /* Emergency Recovery Checklist */
+    .recovery-panel {
+      display: none;
+      background: color-mix(in srgb, var(--warn-soft) 55%, var(--surface));
+    }
+
+    .recovery-panel.is-visible {
+      display: block;
+    }
+
+    .recovery-toggle {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .recovery-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .recovery-title-wrap svg {
+      color: var(--warn);
+      flex-shrink: 0;
+    }
+
+    .recovery-title {
+      font-size: 14px;
+      font-weight: 600;
+      margin: 0;
+    }
+
+    .recovery-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin: 1px 0 0;
+    }
+
+    .recovery-progress {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--warn-text);
+      white-space: nowrap;
+    }
+
+    .recovery-list {
+      list-style: none;
+      margin: 14px 0 0;
+      padding: 14px 0 0;
+      border-top: 1px solid var(--warn-border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .recovery-list.is-collapsed {
+      display: none;
+    }
+
+    .recovery-item label {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      cursor: pointer;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .recovery-item input[type="checkbox"] {
+      appearance: none;
+      -webkit-appearance: none;
+      margin-top: 2px;
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+      border-radius: 4px;
+      border: 1.5px solid var(--border-strong);
+      background: var(--surface);
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .recovery-item input[type="checkbox"]:hover {
+      border-color: var(--accent);
+    }
+
+    .recovery-item input[type="checkbox"]:checked {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .recovery-item input[type="checkbox"]:checked::after {
+      content: "";
+      width: 4px;
+      height: 8px;
+      border: solid var(--accent-ink);
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg) translate(-0.5px, -0.5px);
+    }
+
+    .recovery-item.is-done .rec-step-title {
+      text-decoration: line-through;
+      color: var(--text-subtle);
+    }
+
+    .rec-step-title {
+      font-weight: 600;
+      color: var(--text);
+      display: block;
+    }
+
+    .rec-step-detail {
+      color: var(--text-muted);
+      font-size: 12.5px;
+    }
+
+    /* =====================================================================
+       Link Unwrapper View
+       ===================================================================== */
+    .link-card {
+      width: 100%;
+    }
+
+    .url-form {
+      display: flex;
+      gap: 10px;
+    }
+
+    .text-input {
+      flex: 1;
+      min-width: 0;
+      padding: 11px 14px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    .text-input:focus {
+      border-color: var(--accent);
+    }
+
+    .text-input::placeholder {
+      color: var(--text-subtle);
+    }
+
+    .url-samples {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--text-subtle);
+    }
+
+    .url-sample-pill {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .url-sample-pill:hover {
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    .link-result {
+      display: none;
+      margin-top: 22px;
+      border-top: 1px solid var(--border);
+      padding-top: 22px;
+    }
+
+    .link-result.is-visible {
+      display: block;
+    }
+
+    .dest-summary {
+      padding: 16px 18px;
+      border-radius: var(--radius-md);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      margin-bottom: 18px;
+    }
+
+    .dest-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 6px;
+      flex-wrap: wrap;
+    }
+
+    .dest-url {
+      font-family: var(--font-mono);
+      font-size: 13.5px;
+      font-weight: 500;
+      word-break: break-all;
+      margin: 0;
+    }
+
+    .timeline {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      position: relative;
+    }
+
+    .timeline::before {
+      content: "";
+      position: absolute;
+      left: 11px;
+      top: 12px;
+      bottom: 12px;
+      width: 1px;
+      background: var(--border-strong);
+    }
+
+    .timeline-hop {
+      position: relative;
+      display: grid;
+      grid-template-columns: 24px minmax(0, 1fr) auto;
+      gap: 12px;
+      align-items: start;
+      padding: 10px 0;
+    }
+
+    .hop-node {
+      width: 23px;
+      height: 23px;
+      border-radius: 50%;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      display: grid;
+      place-items: center;
+      z-index: 1;
+    }
+
+    .hop-node--final {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent);
+    }
+
+    .hop-node--final-high {
+      background: var(--danger-soft);
+      border-color: var(--danger-border);
+      color: var(--danger-text);
+    }
+
+    .hop-node--final-medium {
+      background: var(--warn-soft);
+      border-color: var(--warn-border);
+      color: var(--warn-text);
+    }
+
+    .hop-url {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      color: var(--text-muted);
+      word-break: break-all;
+      padding-top: 2px;
+    }
+
+    .hop-url--final {
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    .hop-status {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-subtle);
+      padding: 2px 7px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+    }
+
+    /* =====================================================================
+       How It Works / Architecture View
+       ===================================================================== */
+    .stage-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .stage-card {
+      padding: 20px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+    }
+
+    .stage-num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent);
+      margin-bottom: 10px;
+      display: block;
+    }
+
+    .stage-title {
+      font-size: 15px;
+      font-weight: 600;
+      margin: 0 0 6px;
+      letter-spacing: -0.015em;
+    }
+
+    .stage-desc {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin: 0;
+      line-height: 1.5;
+    }
+
+    .compare-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+
+    .compare-table th,
+    .compare-table td {
+      text-align: left;
+      padding: 13px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .compare-table th {
+      font-size: 11.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-subtle);
+      background: var(--surface-2);
+    }
+
+    .compare-table tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .compare-table td:first-child {
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .compare-table td:nth-child(2) {
+      color: var(--text-muted);
+    }
+
+    .compare-table td:nth-child(3) {
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    /* Footer */
+    .footer {
+      border-top: 1px solid var(--border);
+      padding: 18px 24px;
+    }
+
+    .footer-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--text-subtle);
+      flex-wrap: wrap;
+    }
+
+    /* Responsive Breakpoints */
+    @media (max-width: 920px) {
+      .workspace-grid {
+        grid-template-columns: 1fr;
+      }
+      .stage-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 640px) {
+      .topbar-inner {
+        padding: 0 14px;
+        height: auto;
+        min-height: 56px;
+        flex-wrap: wrap;
+        padding-top: 10px;
+        padding-bottom: 10px;
+      }
+      .engine-pill {
+        display: none;
+      }
+      .nav-tabs {
+        order: 3;
+        width: 100%;
+        justify-content: space-between;
+      }
+      .nav-tab {
+        flex: 1;
+        text-align: center;
+        padding: 6px 8px;
+        font-size: 12px;
+      }
+      .container {
+        padding: 24px 14px 48px;
+      }
+      .verdict-header {
+        flex-wrap: wrap;
+      }
+      .pipeline-bar {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .pipe-step:nth-child(2) {
+        border-right: 0;
+      }
+      .pipe-step:nth-child(-n+2) {
+        border-bottom: 1px solid var(--border);
+      }
+      .meta-grid,
+      .check-matrix,
+      .stage-grid {
+        grid-template-columns: 1fr;
+      }
+      .meta-cell:nth-child(even),
+      .check-cell:nth-child(even) {
+        border-left: 0;
+        padding-left: 0;
+      }
+      .meta-cell:nth-child(even) {
+        padding-left: 24px;
+      }
+      .meta-cell:nth-last-child(2) {
+        border-bottom: 1px solid var(--border);
+      }
+      .url-form {
+        flex-direction: column;
+      }
+      .compare-table th,
+      .compare-table td {
+        padding: 10px 12px;
+        font-size: 12px;
+      }
+    }
+    /* =====================================================================
+       Minimal Paywall, Pricing & Demo Checkout Modal
+       ===================================================================== */
+    .plan-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-muted);
+      padding: 5px 11px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .plan-pill:hover {
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    .plan-pill.is-paid {
+      color: var(--accent);
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+    }
+
+    .pro-chip {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
+      margin-left: 2px;
+      vertical-align: middle;
+    }
+
+    .pricing-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+    }
+
+    .segmented {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px;
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      gap: 2px;
+    }
+
+    .seg-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .seg-btn.is-active {
+      background: var(--surface-2);
+      color: var(--text);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .save-pill {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+
+    .pricing-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+      align-items: stretch;
+    }
+
+    .price-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      position: relative;
+    }
+
+    .price-card--recommended {
+      border-color: var(--accent-border);
+      box-shadow: var(--shadow-md);
+    }
+
+    .price-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .price-name {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+
+    .price-tagline {
+      margin: 4px 0 0;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    .price-amount {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .price-value {
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      color: var(--text);
+    }
+
+    .price-period {
+      font-size: 12px;
+      color: var(--text-subtle);
+    }
+
+    .price-features {
+      list-style: none;
+      margin: 0;
+      padding: 16px 0 0;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--text-muted);
+      flex: 1;
+    }
+
+    .price-features li {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      line-height: 1.4;
+    }
+
+    .price-features svg {
+      color: var(--accent);
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .sub-status-bar {
+      margin-top: 18px;
+      padding: 14px 18px;
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    /* Checkout Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(0, 0, 0, 0.62);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .modal-backdrop.is-open {
+      display: flex;
+      animation: fadeIn 0.16s ease-out;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 440px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-md);
+      overflow: hidden;
+    }
+
+    .modal-head {
+      padding: 18px 22px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .modal-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+
+    .modal-sub {
+      margin: 3px 0 0;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    .modal-body {
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .pay-summary {
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .pay-methods {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .pay-method {
+      padding: 10px 8px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-muted);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .pay-method.is-selected {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .demo-note {
+      font-size: 11.5px;
+      color: var(--text-subtle);
+      text-align: center;
+      margin: 0;
+    }
+
+    @media (max-width: 920px) {
+      .pricing-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .plan-pill {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Header -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#scanner" onclick="switchView('scanner'); return false;">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l7 3v5c0 4.8-3 8.8-7 10-4-1.2-7-5.2-7-10V6l7-3z"/>
+            <path d="M9 12.2l2 2 4-4.2"/>
+          </svg>
+        </span>
+        <span>TapTwice</span>
+        <span class="brand-version">v1.1</span>
+      </a>
+
+      <nav class="nav-tabs" aria-label="Primary navigation">
+        <button id="tab-scanner" class="nav-tab is-active" onclick="switchView('scanner')">File Inspector</button>
+        <button id="tab-link" class="nav-tab" onclick="switchView('link')">Link Unwrapper</button>
+        <button id="tab-pricing" class="nav-tab" onclick="switchView('pricing')">Pricing</button>
+        <button id="tab-how" class="nav-tab" onclick="switchView('how')">How It Works</button>
+      </nav>
+
+      <div class="topbar-right">
+        <button id="plan-pill" type="button" class="plan-pill" onclick="switchView('pricing')" title="View plan and daily scan quota">
+          <span class="status-dot"></span>
+          <span id="plan-pill-text">Free · 5/5 left</span>
+        </button>
+        <button id="theme-toggle" class="icon-btn" onclick="toggleTheme()" aria-label="Toggle color theme" title="Toggle light/dark theme">
+          <svg id="theme-icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg id="theme-icon-moon" style="display:none" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Compact Page Header -->
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">Pause before you open.</h1>
+        <p class="page-subtitle">
+          Plain-English static triage for suspicious APKs, archives, PDFs, Office files, and shortened links—solving warning fatigue without running a single byte.
+        </p>
+      </div>
+      <div class="spec-row" aria-label="Engine guarantees">
+        <span class="spec-item">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>
+          Zero execution
+        </span>
+        <span class="spec-item">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>
+          No disk writes
+        </span>
+        <span class="spec-item">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>
+          No API keys
+        </span>
+      </div>
+    </div>
+
+    <!-- =================================================================
+         VIEW 1: FILE & APK INSPECTOR
+         ================================================================= -->
+    <section id="view-scanner" class="view-panel is-active">
+      <div class="workspace-grid">
+        <!-- Left Column: Input -->
+        <aside class="panel panel-pad">
+          <h2 class="panel-label">Upload Evidence</h2>
+
+          <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Drop a file here or click to browse">
+            <input id="file-input" type="file" class="sr-only" />
+            <div class="dropzone-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+            </div>
+            <p class="dropzone-title">Drop file here or click to browse</p>
+            <p class="dropzone-sub">Up to 50 MB for documents &amp; archives; APKs unrestricted</p>
+            <div class="ext-chips" style="max-width:260px; margin-left:auto; margin-right:auto;">
+              <span class="ext-chip ext-chip--accent">.apk</span>
+              <span class="ext-chip">.zip</span>
+              <span class="ext-chip">.pdf</span>
+              <span class="ext-chip">.docx</span>
+              <span class="ext-chip">.docm</span>
+              <span class="ext-chip">.xlsx</span>
+              <span class="ext-chip">.pptx</span>
+            </div>
+          </div>
+
+          <div id="selected-file" class="selected-file">
+            <div class="selected-file-info">
+              <span id="selected-file-name" class="selected-file-name"></span>
+              <span id="selected-file-meta" class="selected-file-meta"></span>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="clearSelectedFile()">Remove</button>
+          </div>
+
+          <button id="scan-btn" type="button" class="btn btn-primary btn-full" onclick="scanFile()">
+            Run Static Inspection
+          </button>
+
+          <div id="file-error" class="inline-error" role="alert"></div>
+
+          <!-- Hackathon Stage Demo Samples -->
+          <div class="sample-section">
+            <div class="sample-title">
+              <span>Demo Samples</span>
+              <span class="mono" style="font-size:10px;">Safe mock payloads</span>
+            </div>
+            <div class="sample-list">
+              <button type="button" class="sample-btn" onclick="loadSampleReport('esewa_fake')">
+                <span class="sample-btn-name">eSewa_Update_v4.apk</span>
+                <span class="tag tag--high">High</span>
+              </button>
+              <button type="button" class="sample-btn" onclick="loadSampleReport('invoice_macro')">
+                <span class="sample-btn-name">Salary_Bonus_2026.docm</span>
+                <span class="tag tag--high">High</span>
+              </button>
+              <button type="button" class="sample-btn" onclick="loadSampleReport('notes_pdf_warn')">
+                <span class="sample-btn-name">Exam_Notes_Final.pdf</span>
+                <span class="tag tag--medium">Medium</span>
+              </button>
+              <button type="button" class="sample-btn" onclick="loadSampleReport('clean_syllabus')">
+                <span class="sample-btn-name">CS_Syllabus_2026.pdf</span>
+                <span class="tag tag--low">Low</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Session Scan History -->
+          <div id="history-section" class="history-section">
+            <div class="sample-title">
+              <span>Session History</span>
+              <span id="history-count" class="mono">0</span>
+            </div>
+            <div id="history-list" class="sample-list"></div>
+          </div>
+        </aside>
+
+        <!-- Right Column: Report Output -->
+        <div class="panel">
+          <!-- Loading -->
+          <div id="file-loading" class="loading-state">
+            <div class="spinner"></div>
+            <p style="margin:0 0 4px; font-weight:600; font-size:14px;">Inspecting raw bytes in memory</p>
+            <p class="mono" style="margin:0; font-size:12px; color:var(--text-subtle);">Checking headers, manifest, structures &amp; bytecode…</p>
+          </div>
+
+          <!-- Empty State -->
+          <div id="empty-state" class="empty-state">
+            <div class="empty-head">
+              <h2 class="empty-title">Ready for static triage</h2>
+              <p class="empty-sub">
+                Drop any suspicious download on the left—or click a demo sample—to see a full forensic breakdown without executing the file.
+              </p>
+            </div>
+
+            <div class="check-matrix">
+              <div class="check-cell">
+                <div class="check-cell-head">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>
+                  Magic Bytes &amp; Spoofing
+                </div>
+                <p class="check-cell-desc">Compares raw file headers (e.g. MZ, %PDF, PK) against the extension to catch disguised executables and double extensions.</p>
+              </div>
+              <div class="check-cell">
+                <div class="check-cell-head">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                  APK Impersonation
+                </div>
+                <p class="check-cell-desc">Verifies Android package IDs against official brands like eSewa, Khalti, IME Pay, WhatsApp, and Telegram.</p>
+              </div>
+              <div class="check-cell">
+                <div class="check-cell-head">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                  DEX Bytecode Red Flags
+                </div>
+                <p class="check-cell-desc">Scans APK bytecode for hidden payload loaders (DexClassLoader) and shell or root command calls without running it.</p>
+              </div>
+              <div class="check-cell">
+                <div class="check-cell-head">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                  ZIP, PDF &amp; Macro Inspection
+                </div>
+                <p class="check-cell-desc">Flags encrypted ZIPs, hidden scripts, Office VBA macros (vbaProject.bin), PDF JavaScript, and auto-launch tags.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Populated Report -->
+          <div id="report-view" class="report-view">
+            <!-- Verdict Header -->
+            <div class="verdict-header">
+              <div class="verdict-left">
+                <div class="score-gauge" aria-label="Risk score gauge">
+                  <svg viewBox="0 0 72 72">
+                    <circle class="gauge-track" cx="36" cy="36" r="30" />
+                    <circle id="gauge-fill" class="gauge-fill" cx="36" cy="36" r="30" stroke-dasharray="188.5" stroke-dashoffset="188.5" />
+                  </svg>
+                  <div class="gauge-center">
+                    <span id="gauge-value" class="gauge-value">0</span>
+                    <span class="gauge-max">/100</span>
+                  </div>
+                </div>
+
+                <div style="min-width:0;">
+                  <div class="verdict-eyebrow">
+                    <span>TapTwice Verdict</span>
+                    <span id="verdict-tag" class="tag tag--low">Low Risk</span>
+                  </div>
+                  <h2 id="verdict-title" class="verdict-title">Safe to Open</h2>
+                  <p id="verdict-summary" class="verdict-summary"></p>
+                </div>
+              </div>
+
+              <div class="verdict-actions">
+                <button id="export-btn" type="button" class="btn btn-ghost btn-sm" onclick="downloadReport()">
+                  Export Report <span id="export-pro-chip" class="pro-chip">PRO</span>
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="resetReport()">Clear</button>
+              </div>
+            </div>
+
+            <!-- 4-Stage Pipeline Bar -->
+            <div id="pipeline-bar" class="pipeline-bar"></div>
+
+            <!-- Metadata Grid -->
+            <div class="meta-grid">
+              <div class="meta-cell">
+                <div class="meta-key">Target Name</div>
+                <div id="res-app-name" class="meta-val">—</div>
+              </div>
+              <div class="meta-cell">
+                <div class="meta-key">Package / Format</div>
+                <div id="res-pkg-name" class="meta-val mono">—</div>
+              </div>
+              <div class="meta-cell">
+                <div class="meta-key">File Header (Magic Bytes)</div>
+                <div id="res-magic" class="meta-val mono" style="font-size:12px; white-space:normal; line-height:1.35;">—</div>
+              </div>
+              <div class="meta-cell">
+                <div class="meta-key">Artifact Details</div>
+                <div id="res-details" class="meta-val">—</div>
+              </div>
+            </div>
+
+            <!-- SHA-256 Bar -->
+            <div class="hash-row">
+              <div class="hash-content">
+                <span class="hash-label">SHA-256</span>
+                <span id="res-sha256" class="hash-value"></span>
+              </div>
+              <button id="copy-sha-btn" type="button" class="btn btn-ghost btn-sm" onclick="copySha256()">Copy</button>
+            </div>
+
+            <!-- Threat Indicators -->
+            <div class="report-section">
+              <div class="section-bar">
+                <h3 class="section-heading">
+                  Threat Indicators
+                  <span id="flags-count" class="count-badge">0</span>
+                </h3>
+                <div class="filter-pills" role="group" aria-label="Filter indicators">
+                  <button type="button" class="filter-pill is-active" data-filter="ALL" onclick="setFlagFilter('ALL')">All</button>
+                  <button type="button" class="filter-pill" data-filter="HIGH" onclick="setFlagFilter('HIGH')">High</button>
+                  <button type="button" class="filter-pill" data-filter="MEDIUM" onclick="setFlagFilter('MEDIUM')">Medium</button>
+                </div>
+              </div>
+              <div id="flags-container"></div>
+            </div>
+
+            <!-- Dynamic Emergency Recovery Checklist -->
+            <div id="recovery-panel" class="report-section recovery-panel">
+              <button type="button" class="recovery-toggle" onclick="toggleRecoveryList()">
+                <div class="recovery-title-wrap">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+                    <line x1="12" y1="9" x2="12" y2="13"/>
+                    <line x1="12" y1="17" x2="12.01" y2="17"/>
+                  </svg>
+                  <div>
+                    <p class="recovery-title">Already installed or opened this file?</p>
+                    <p class="recovery-sub">Follow this tailored emergency checklist based on the flags detected above.</p>
+                  </div>
+                </div>
+                <span id="recovery-progress" class="recovery-progress">0 / 0 done</span>
+              </button>
+              <ul id="recovery-list" class="recovery-list"></ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         VIEW 2: SAFE LINK UNWRAPPER
+         ================================================================= -->
+    <section id="view-link" class="view-panel">
+      <div class="panel panel-pad link-card">
+        <h2 class="panel-label">Server-Side Redirect Inspector</h2>
+        <p style="margin:0 0 16px; font-size:13.5px; color:var(--text-muted);">
+          Paste any shortened or suspicious URL. TapTwice follows redirects from the server—never your browser—and highlights destination risks before you tap.
+        </p>
+
+        <form class="url-form" onsubmit="event.preventDefault(); unwrapUrl();">
+          <label for="url-input" class="sr-only">Suspicious URL</label>
+          <input id="url-input" class="text-input" type="text" placeholder="e.g. bit.ly/3xyz or tinyurl.com/update-wallet" />
+          <button id="unwrap-btn" type="submit" class="btn btn-primary">Unwrap Link</button>
+        </form>
+
+        <div class="url-samples">
+          <span>Demo chains:</span>
+          <button type="button" class="url-sample-pill" onclick="loadSampleUrl('phish')">bit.ly/esewa-kyc-demo</button>
+          <button type="button" class="url-sample-pill" onclick="loadSampleUrl('apk_drop')">t.co/free-notes-apk</button>
+          <button type="button" class="url-sample-pill" onclick="loadSampleUrl('clean')">youtu.be/safe-demo</button>
+        </div>
+
+        <div id="link-error" class="inline-error" role="alert"></div>
+
+        <div id="link-loading" class="loading-state" style="padding:36px 16px;">
+          <div class="spinner"></div>
+          <p class="mono" style="margin:0; font-size:12px; color:var(--text-subtle);">Tracing server-side HTTP redirect hops…</p>
+        </div>
+
+        <div id="link-result" class="link-result">
+          <div class="dest-summary">
+            <div class="dest-top">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span class="meta-key" style="margin:0;">Final Destination</span>
+                <span id="link-verdict-tag" class="tag tag--low">Low Risk</span>
+              </div>
+              <span id="link-meta" class="mono" style="font-size:11.5px; color:var(--text-subtle);"></span>
+            </div>
+            <p id="link-final-url" class="dest-url"></p>
+          </div>
+
+          <div id="link-signals-wrap" style="margin-bottom:20px; display:none;">
+            <h3 class="section-heading" style="margin-bottom:10px;">Destination Risk Signals</h3>
+            <ul id="link-signals" class="flags-list"></ul>
+          </div>
+
+          <h3 class="section-heading" style="margin-bottom:10px;">Redirect Chain</h3>
+          <ol id="link-hops" class="timeline"></ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         VIEW 3: PRICING (Minimal & Affordable Paywall)
+         ================================================================= -->
+    <section id="view-pricing" class="view-panel">
+      <div class="pricing-controls">
+        <div class="segmented" role="group" aria-label="Billing cycle">
+          <button id="cycle-monthly" type="button" class="seg-btn is-active" onclick="setBillingCycle('monthly')">Monthly</button>
+          <button id="cycle-annual" type="button" class="seg-btn" onclick="setBillingCycle('annual')">
+            Annual <span class="save-pill">-20%</span>
+          </button>
+        </div>
+
+        <div class="segmented" role="group" aria-label="Currency">
+          <button id="curr-npr" type="button" class="seg-btn is-active" onclick="setCurrency('NPR')">NPR</button>
+          <button id="curr-usd" type="button" class="seg-btn" onclick="setCurrency('USD')">USD</button>
+        </div>
+      </div>
+
+      <div id="pricing-grid" class="pricing-grid"></div>
+
+      <div class="sub-status-bar">
+        <div>
+          <strong style="color:var(--text);" id="sub-status-title">Current Plan: Free</strong>
+          <span id="sub-status-detail" style="margin-left:8px;">5 / 5 custom scans left today</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span id="sub-license-key" class="mono" style="font-size:11.5px; color:var(--accent); display:none;"></span>
+          <button id="reset-plan-btn" type="button" class="btn btn-ghost btn-sm" onclick="resetPlanDemo()" style="display:none;">Reset to Free</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         VIEW 4: HOW IT WORKS (Hackathon Pitch Reference)
+         ================================================================= -->
+    <section id="view-how" class="view-panel">
+      <div class="stage-grid">
+        <div class="stage-card">
+          <span class="stage-num">01 / BEFORE DOWNLOAD</span>
+          <h3 class="stage-title">Unwrap Short Links</h3>
+          <p class="stage-desc">Traces server-side HTTP redirects safely so you see the true final domain, TLD, and download target before visiting.</p>
+        </div>
+        <div class="stage-card">
+          <span class="stage-num">02 / HEADER CHECK</span>
+          <h3 class="stage-title">Catch Spoofing</h3>
+          <p class="stage-desc">Inspects raw magic bytes (MZ, %PDF, PK) and double extensions to expose executables disguised as notes, PDFs, or images.</p>
+        </div>
+        <div class="stage-card">
+          <span class="stage-num">03 / STATIC X-RAY</span>
+          <h3 class="stage-title">Inspect Without Running</h3>
+          <p class="stage-desc">Reads APK manifests, package IDs, DEX bytecode, ZIP trees, PDF actions, and Office macros 100% in memory—zero execution.</p>
+        </div>
+        <div class="stage-card">
+          <span class="stage-num">04 / RECOVERY</span>
+          <h3 class="stage-title">Actionable Next Steps</h3>
+          <p class="stage-desc">Replaces cryptic malware jargon with a clear risk score, plain-English reasons, and an emergency checklist if already opened.</p>
+        </div>
+      </div>
+
+      <div class="panel" style="overflow:hidden;">
+        <div style="padding:18px 20px; border-bottom:1px solid var(--border);">
+          <h3 style="margin:0; font-size:15px; font-weight:600;">Why TapTwice Solves Warning Fatigue</h3>
+          <p style="margin:4px 0 0; font-size:13px; color:var(--text-muted);">Users ignore generic browser warnings because everything gets treated the same. TapTwice explains <em>what</em> a file can actually do.</p>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th>Dimension</th>
+                <th>Generic OS / AV Warning</th>
+                <th>TapTwice Static Triage</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Explanation Clarity</td>
+                <td>Binary "Harmful file" or 70 vendor tags</td>
+                <td>Plain-English intent &amp; risk score (0–100)</td>
+              </tr>
+              <tr>
+                <td>Local Brand Protection</td>
+                <td>Rarely detects regional impersonation</td>
+                <td>Checks official package IDs (eSewa, Khalti, IME Pay)</td>
+              </tr>
+              <tr>
+                <td>Privacy &amp; Safety</td>
+                <td>Uploads files to cloud sandboxes or disk</td>
+                <td>Stateless, 100% in-memory, zero execution</td>
+              </tr>
+              <tr>
+                <td>Post-Click Help</td>
+                <td>Stops after blocking or warning</td>
+                <td>Tailored interactive emergency recovery checklist</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <span>TapTwice Static Triage Engine • Hackathon Edition</span>
+      <span class="mono">Files analyzed in RAM • Never executed or stored</span>
+    </div>
+  </footer>
+
+  <!-- Minimal Upgrade / Demo Checkout Modal -->
+  <div id="checkout-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title" onclick="if (event.target === this) closeCheckout();">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 id="modal-title" class="modal-title">Upgrade to TapTwice Pro</h2>
+          <p id="modal-sub" class="modal-sub">Unlock unlimited scans and exportable forensic reports.</p>
+        </div>
+        <button type="button" class="icon-btn" onclick="closeCheckout()" aria-label="Close modal">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="pay-summary">
+          <div>
+            <div id="modal-plan-name" style="font-weight:600; font-size:14px;">TapTwice Pro</div>
+            <div id="modal-cycle-label" style="font-size:12px; color:var(--text-subtle);">Monthly billing</div>
+          </div>
+          <div id="modal-price" class="mono" style="font-size:18px; font-weight:700; color:var(--accent);">NPR 199</div>
+        </div>
+
+        <div>
+          <div class="meta-key" style="margin-bottom:8px;">Payment Method</div>
+          <div class="pay-methods" role="group" aria-label="Payment method">
+            <button type="button" class="pay-method is-selected" data-method="esewa" onclick="selectPayMethod('esewa')">eSewa</button>
+            <button type="button" class="pay-method" data-method="khalti" onclick="selectPayMethod('khalti')">Khalti</button>
+            <button type="button" class="pay-method" data-method="card" onclick="selectPayMethod('card')">Card</button>
+          </div>
+        </div>
+
+        <div>
+          <label for="checkout-email" class="meta-key" style="display:block; margin-bottom:6px;">Receipt Email (Optional)</label>
+          <input id="checkout-email" class="text-input" type="email" placeholder="you@example.com" style="width:100%; font-family:var(--font-sans);" />
+        </div>
+
+        <button id="checkout-submit-btn" type="button" class="btn btn-primary btn-full" style="margin-top:4px;" onclick="completeDemoCheckout()">
+          Activate Demo Plan
+        </button>
+
+        <p class="demo-note">Hackathon prototype checkout — no real payment is charged.</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* =====================================================================
+       State & Safe Mock Samples (for offline preview & stage demos)
+       ===================================================================== */
+    let selectedFile = null;
+    let currentReport = null;
+    let activeFilter = "ALL";
+    let scanHistory = [];
+
+    const SAMPLE_REPORTS = {
+      esewa_fake: {
+        filename: "eSewa_Update_v4.apk",
+        app_name: "eSewa Reward Update",
+        package_name: "com.wallet.bonus.updater",
+        total_permissions: 14,
+        sha256: "8f4c2b91e7a03d65f1b2c8d4e9a70123456789abcdef0123456789abcdef42a9",
+        risk_level: "HIGH",
+        risk_score: 96,
+        pipeline: [
+          { stage: "Magic Bytes", status: "pass" },
+          { stage: "Identity", status: "fail" },
+          { stage: "Permissions", status: "fail" },
+          { stage: "Bytecode", status: "fail" }
+        ],
+        meta: {
+          file_type: "APK",
+          size_kb: 4820.4,
+          magic_hex: "50 4B 03 04 14 00 00 00",
+          magic_signature: "ZIP / APK / Office Container (PK)",
+          total_permissions: 14,
+          dex_count: 2
+        },
+        flags: [
+          {
+            permission: "FAKE_APP_IMPERSONATION",
+            severity: "HIGH",
+            category: "Identity",
+            title: "Brand Impersonation (eSewa)",
+            reason: "Filename claims to be 'esewa', but Android package ID is 'com.wallet.bonus.updater' instead of official 'com.f1soft.esewa'."
+          },
+          {
+            permission: "BIND_ACCESSIBILITY_SERVICE",
+            severity: "HIGH",
+            category: "Permissions",
+            title: "Full Screen & Tap Control",
+            reason: "Can read everything on your screen and tap buttons for you (primary spyware/banking trojan vector)."
+          },
+          {
+            permission: "READ_SMS",
+            severity: "HIGH",
+            category: "Permissions",
+            title: "SMS Message Access (OTP Theft)",
+            reason: "Can read incoming SMS messages including one-time banking and wallet verification codes."
+          },
+          {
+            permission: "DYNAMIC_CODE_LOADING",
+            severity: "HIGH",
+            category: "Bytecode",
+            title: "Hidden Dynamic Code Loading",
+            reason: "Contains DexClassLoader — can download and execute hidden payloads after installation."
+          },
+          {
+            permission: "SYSTEM_ALERT_WINDOW",
+            severity: "MEDIUM",
+            category: "Permissions",
+            title: "Draw Over Other Apps",
+            reason: "Can render fake login screens on top of banking or wallet apps to steal PINs."
+          }
+        ],
+        recovery_steps: [
+          { title: "Disconnect Immediately", detail: "Turn on Airplane Mode right now to block OTP forwarding or hidden payload downloads." },
+          { title: "Revoke Screen Control First", detail: "Open Settings → Accessibility & Special App Access and disable this app before attempting uninstall." },
+          { title: "Uninstall in Safe Mode", detail: "Hold Power → long-press 'Power Off' to enter Android Safe Mode, then remove the app from Settings → Apps." },
+          { title: "Lock Down Wallets & Banking", detail: "From a different clean device, reset your eSewa, Khalti, bank PINs, and email passwords immediately." },
+          { title: "Preserve the SHA-256 Evidence", detail: "Copy the SHA-256 hash above when reporting this impersonation APK to your wallet provider or Cyber Bureau." }
+        ],
+        isDemo: true
+      },
+      invoice_macro: {
+        filename: "Salary_Bonus_2026.docm",
+        app_name: "Salary_Bonus_2026.docm",
+        package_name: "DOCM • 312.8 KB",
+        total_permissions: 0,
+        sha256: "3d91a04f8c2b7e55110099aabbccddeeff223344556677889900aabbccdde112",
+        risk_level: "HIGH",
+        risk_score: 72,
+        pipeline: [
+          { stage: "Magic Bytes", status: "pass" },
+          { stage: "File Name", status: "pass" },
+          { stage: "Structure", status: "fail" },
+          { stage: "Macros / JS", status: "fail" }
+        ],
+        meta: {
+          file_type: "DOCM",
+          size_kb: 312.8,
+          magic_hex: "50 4B 03 04 14 00 06 00",
+          magic_signature: "ZIP / APK / Office Container (PK)"
+        },
+        flags: [
+          {
+            permission: "OFFICE_MACRO_DETECTED",
+            severity: "HIGH",
+            category: "Structure",
+            title: "Embedded VBA Macro Detected",
+            reason: "Document contains vbaProject.bin macros capable of executing arbitrary code when editing or content is enabled."
+          }
+        ],
+        recovery_steps: [
+          { title: "Disconnect Immediately", detail: "Disconnect from Wi-Fi/Ethernet to stop macro scripts from reaching remote command servers." },
+          { title: "Close & Permanently Delete", detail: "Close Microsoft Word without clicking 'Enable Content', delete the file, and empty the Recycle Bin." },
+          { title: "Run an Offline Security Scan", detail: "Open Windows Security → Virus & Threat Protection → Scan Options → run Microsoft Defender Offline Scan." },
+          { title: "Rotate Saved Passwords", detail: "From a clean device, change email and banking passwords if macros were enabled." },
+          { title: "Preserve the SHA-256 Evidence", detail: "Share the SHA-256 fingerprint with your IT team so others can block this file." }
+        ],
+        isDemo: true
+      },
+      notes_pdf_warn: {
+        filename: "Exam_Notes_Final.pdf",
+        app_name: "Exam_Notes_Final.pdf",
+        package_name: "PDF • 1284.2 KB",
+        total_permissions: 0,
+        sha256: "7a1e5502cd94f0192837465564738291abcdef11223344556677889900ffee01",
+        risk_level: "MEDIUM",
+        risk_score: 45,
+        pipeline: [
+          { stage: "Magic Bytes", status: "pass" },
+          { stage: "File Name", status: "pass" },
+          { stage: "Structure", status: "warn" },
+          { stage: "Macros / JS", status: "warn" }
+        ],
+        meta: {
+          file_type: "PDF",
+          size_kb: 1284.2,
+          magic_hex: "25 50 44 46 2D 31 2E 37",
+          magic_signature: "PDF Document (%PDF)"
+        },
+        flags: [
+          {
+            permission: "PDF_EMBEDDED_JAVASCRIPT",
+            severity: "MEDIUM",
+            category: "Structure",
+            title: "Embedded JavaScript",
+            reason: "PDF contains embedded JavaScript tags that can trigger unwanted prompts or exploit outdated PDF readers."
+          },
+          {
+            permission: "PDF_AUTO_ACTION",
+            severity: "MEDIUM",
+            category: "Structure",
+            title: "Automatic Open Action",
+            reason: "PDF triggers an automatic action immediately upon opening the document."
+          }
+        ],
+        recovery_steps: [
+          { title: "Open in a Sandboxed Viewer", detail: "Prefer opening untrusted PDFs inside a modern browser tab (with JS disabled) instead of legacy desktop readers." },
+          { title: "Verify the Sender", detail: "Confirm with your classmate or group admin before trusting embedded forms or links." },
+          { title: "Run an Offline Scan if Prompts Appeared", detail: "If the document launched a download or browser prompt, run a quick Defender scan and delete the file." }
+        ],
+        isDemo: true
+      },
+      clean_syllabus: {
+        filename: "CS_Syllabus_2026.pdf",
+        app_name: "CS_Syllabus_2026.pdf",
+        package_name: "PDF • 420.6 KB",
+        total_permissions: 0,
+        sha256: "1234abcd5678ef901234abcd5678ef90fedcba9876543210fedcba9876543210",
+        risk_level: "LOW",
+        risk_score: 0,
+        pipeline: [
+          { stage: "Magic Bytes", status: "pass" },
+          { stage: "File Name", status: "pass" },
+          { stage: "Structure", status: "pass" },
+          { stage: "Macros / JS", status: "pass" }
+        ],
+        meta: {
+          file_type: "PDF",
+          size_kb: 420.6,
+          magic_hex: "25 50 44 46 2D 31 2E 36",
+          magic_signature: "PDF Document (%PDF)"
+        },
+        flags: [],
+        recovery_steps: [],
+        isDemo: true
+      }
+    };
+
+    const SAMPLE_URLS = {
+      phish: {
+        original_url: "https://bit.ly/esewa-kyc-demo",
+        final_url: "http://esewa-kyc-verify-bonus.xyz/login?ref=sms",
+        redirect_count: 3,
+        status_code: 200,
+        risk_level: "HIGH",
+        hop_details: [
+          { url: "https://bit.ly/esewa-kyc-demo", status_code: 301 },
+          { url: "https://redir-track.click/r/8821", status_code: 302 },
+          { url: "https://wallet-promo.top/next", status_code: 302 },
+          { url: "http://esewa-kyc-verify-bonus.xyz/login?ref=sms", status_code: 200 }
+        ],
+        signals: [
+          { severity: "MEDIUM", title: "Unencrypted HTTP Connection", reason: "Final destination does not use HTTPS encryption." },
+          { severity: "MEDIUM", title: "Multiple Redirect Hops (3)", reason: "Chained redirects obscure the true phishing destination." },
+          { severity: "MEDIUM", title: "High-Abuse Top-Level Domain", reason: "Domain uses .xyz, frequently abused in short-lived scam campaigns." },
+          { severity: "HIGH", title: "Sensitive Brand Keyword After Redirect", reason: "Destination combines 'esewa', 'kyc', and 'login' reached via 3 redirects." }
+        ]
+      },
+      apk_drop: {
+        original_url: "https://t.co/free-notes-apk",
+        final_url: "https://cdn-files-share.top/downloads/FreeNotes_Pro.apk",
+        redirect_count: 2,
+        status_code: 200,
+        risk_level: "HIGH",
+        hop_details: [
+          { url: "https://t.co/free-notes-apk", status_code: 301 },
+          { url: "https://fastmirror.click/get?id=19", status_code: 302 },
+          { url: "https://cdn-files-share.top/downloads/FreeNotes_Pro.apk", status_code: 200 }
+        ],
+        signals: [
+          { severity: "HIGH", title: "Direct Executable / Archive Download", reason: "Link points straight to an Android package ('.apk'). Scan it in File Inspector before installing." },
+          { severity: "MEDIUM", title: "High-Abuse Top-Level Domain", reason: "Domain 'cdn-files-share.top' uses a TLD frequently associated with malware drops." }
+        ]
+      },
+      clean: {
+        original_url: "https://youtu.be/safe-demo",
+        final_url: "https://www.youtube.com/watch?v=safe-demo",
+        redirect_count: 1,
+        status_code: 200,
+        risk_level: "LOW",
+        hop_details: [
+          { url: "https://youtu.be/safe-demo", status_code: 303 },
+          { url: "https://www.youtube.com/watch?v=safe-demo", status_code: 200 }
+        ],
+        signals: []
+      }
+    };
+
+    /* =====================================================================
+       Theme & Navigation
+       ===================================================================== */
+    function toggleTheme() {
+      const html = document.documentElement;
+      const next = html.getAttribute("data-theme") === "light" ? "dark" : "light";
+      html.setAttribute("data-theme", next);
+      document.getElementById("theme-icon-sun").style.display = next === "dark" ? "block" : "none";
+      document.getElementById("theme-icon-moon").style.display = next === "light" ? "block" : "none";
+      try { localStorage.setItem("taptwice-theme", next); } catch {}
+    }
+
+    (function initTheme() {
+      try {
+        const saved = localStorage.getItem("taptwice-theme");
+        if (saved === "light") {
+          document.documentElement.setAttribute("data-theme", "light");
+          document.getElementById("theme-icon-sun").style.display = "none";
+          document.getElementById("theme-icon-moon").style.display = "block";
+        }
+      } catch {}
+    })();
+
+    function switchView(view) {
+      ["scanner", "link", "pricing", "how"].forEach((id) => {
+        document.getElementById("view-" + id).classList.toggle("is-active", id === view);
+        document.getElementById("tab-" + id).classList.toggle("is-active", id === view);
+      });
+    }
+
+    /* =====================================================================
+       Dropzone Handling
+       ===================================================================== */
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("file-input");
+
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("is-dragover");
+    });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("is-dragover"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("is-dragover");
+      if (e.dataTransfer.files.length) setSelectedFile(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files.length) setSelectedFile(fileInput.files[0]);
+    });
+
+    function setSelectedFile(file) {
+      selectedFile = file;
+      const sizeText = file.size >= 1024 * 1024
+        ? (file.size / (1024 * 1024)).toFixed(2) + " MB"
+        : (file.size / 1024).toFixed(1) + " KB";
+      const ext = file.name.includes(".") ? file.name.split(".").pop().toUpperCase() : "FILE";
+      document.getElementById("selected-file-name").textContent = file.name;
+      document.getElementById("selected-file-meta").textContent = `${ext} • ${sizeText}`;
+      document.getElementById("selected-file").classList.add("is-visible");
+      hideEl("file-error");
+    }
+
+    function clearSelectedFile() {
+      selectedFile = null;
+      fileInput.value = "";
+      document.getElementById("selected-file").classList.remove("is-visible");
+    }
+
+    function hideEl(id) { document.getElementById(id).classList.remove("is-visible"); }
+    function showEl(id) { document.getElementById(id).classList.add("is-visible"); }
+
+    /* =====================================================================
+       File Scanning (FastAPI backend + Demo samples)
+       ===================================================================== */
+    async function scanFile() {
+      hideEl("file-error");
+      if (!selectedFile) {
+        const err = document.getElementById("file-error");
+        err.textContent = "Select a file or choose one of the demo samples below.";
+        showEl("file-error");
+        return;
+      }
+
+      if (!canRunCustomScan()) {
+        openCheckout("pro", "You've used all 5 free custom scans today. Upgrade to Pro for unlimited scans.");
+        return;
+      }
+
+      document.getElementById("empty-state").style.display = "none";
+      hideEl("report-view");
+      showEl("file-loading");
+      document.getElementById("scan-btn").disabled = true;
+
+      const formData = new FormData();
+      formData.append("file", selectedFile);
+
+      try {
+        const res = await fetch("/scan-file", { method: "POST", body: formData });
+        const text = await res.text();
+        let data;
+        try { data = JSON.parse(text); } catch {
+          throw new Error(`Backend unavailable (${res.status}). Run FastAPI with uvicorn main:app, or click a Demo Sample.`);
+        }
+        if (!res.ok) throw new Error(data.detail || "Static inspection failed.");
+        consumeScanQuota();
+        renderReport(data);
+        recordHistory(data);
+      } catch (err) {
+        document.getElementById("empty-state").style.display = "block";
+        const errEl = document.getElementById("file-error");
+        errEl.textContent = err.message;
+        showEl("file-error");
+      } finally {
+        hideEl("file-loading");
+        document.getElementById("scan-btn").disabled = false;
+      }
+    }
+
+    function loadSampleReport(key) {
+      const sample = SAMPLE_REPORTS[key];
+      if (!sample) return;
+      hideEl("file-error");
+      document.getElementById("empty-state").style.display = "none";
+      hideEl("report-view");
+      showEl("file-loading");
+
+      setTimeout(() => {
+        hideEl("file-loading");
+        renderReport(sample);
+        recordHistory(sample);
+      }, 280);
+    }
+
+    function recordHistory(report) {
+      scanHistory = [report, ...scanHistory.filter((r) => r.sha256 !== report.sha256)].slice(0, 4);
+      const wrap = document.getElementById("history-section");
+      const list = document.getElementById("history-list");
+      document.getElementById("history-count").textContent = String(scanHistory.length);
+      list.innerHTML = "";
+      scanHistory.forEach((item, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "sample-btn";
+        btn.onclick = () => renderReport(scanHistory[idx]);
+        const lvl = (item.risk_level || "LOW").toLowerCase();
+        btn.innerHTML = `
+          <span class="sample-btn-name">${escapeHtml(item.filename)}</span>
+          <span class="tag tag--${lvl}">${escapeHtml(item.risk_level)}</span>
+        `;
+        list.appendChild(btn);
+      });
+      wrap.classList.add("is-visible");
+    }
+
+    function renderReport(data) {
+      currentReport = data;
+      activeFilter = "ALL";
+      document.querySelectorAll(".filter-pill").forEach((el) => {
+        el.classList.toggle("is-active", el.getAttribute("data-filter") === "ALL");
+      });
+
+      const level = (data.risk_level || "LOW").toUpperCase();
+      const score = typeof data.risk_score === "number"
+        ? data.risk_score
+        : (level === "HIGH" ? 85 : level === "MEDIUM" ? 45 : 0);
+
+      // Animated SVG gauge
+      const circumference = 2 * Math.PI * 30;
+      const offset = circumference - (Math.min(100, Math.max(0, score)) / 100) * circumference;
+      const gauge = document.getElementById("gauge-fill");
+      gauge.style.strokeDasharray = String(circumference);
+      gauge.style.strokeDashoffset = String(circumference);
+      gauge.style.stroke = level === "HIGH" ? "var(--danger)" : level === "MEDIUM" ? "var(--warn)" : "var(--accent)";
+      requestAnimationFrame(() => { gauge.style.strokeDashoffset = String(offset); });
+      document.getElementById("gauge-value").textContent = String(score);
+
+      const tag = document.getElementById("verdict-tag");
+      const title = document.getElementById("verdict-title");
+      const summary = document.getElementById("verdict-summary");
+
+      if (level === "HIGH") {
+        tag.className = "tag tag--high";
+        tag.textContent = "High Risk";
+        title.textContent = "Do Not Open";
+        summary.textContent = "Multiple high-severity indicators detected. Keep this file quarantined.";
+      } else if (level === "MEDIUM") {
+        tag.className = "tag tag--medium";
+        tag.textContent = "Medium Risk";
+        title.textContent = "Proceed With Caution";
+        summary.textContent = "Suspicious traits found. Verify the source before opening or enabling content.";
+      } else {
+        tag.className = "tag tag--low";
+        tag.textContent = "Low Risk";
+        title.textContent = "Safe to Open";
+        summary.textContent = "No impersonation, header spoofing, macros, or high-risk bytecode detected.";
+      }
+
+      // Pipeline status strip
+      const pipeline = data.pipeline || [
+        { stage: "Magic Bytes", status: "pass" },
+        { stage: "Identity", status: "pass" },
+        { stage: "Structure", status: level === "HIGH" ? "fail" : level === "MEDIUM" ? "warn" : "pass" },
+        { stage: "Payload", status: level === "HIGH" ? "fail" : "pass" }
+      ];
+      const pipeBar = document.getElementById("pipeline-bar");
+      pipeBar.innerHTML = pipeline.map((p) => {
+        const icon = p.status === "pass" ? "✓" : p.status === "warn" ? "!" : "✕";
+        const label = p.status === "pass" ? "Clean" : p.status === "warn" ? "Review" : "Flagged";
+        return `
+          <div class="pipe-step">
+            <span class="pipe-dot pipe-dot--${p.status}">${icon}</span>
+            <span class="pipe-meta">
+              <span class="pipe-label">${escapeHtml(p.stage)}</span>
+              <span class="pipe-state">${label}</span>
+            </span>
+          </div>
+        `;
+      }).join("");
+
+      // Metadata grid
+      document.getElementById("res-app-name").textContent = data.app_name || data.filename || "Unknown";
+      document.getElementById("res-pkg-name").textContent = data.package_name || "N/A";
+      const magicHex = data.meta?.magic_hex || "N/A";
+      const magicSig = data.meta?.magic_signature || "";
+      document.getElementById("res-magic").innerHTML = magicSig
+        ? `<div>${escapeHtml(magicHex)}</div><div style="font-family:var(--font-sans); font-size:11.5px; color:var(--text-subtle); margin-top:2px;">${escapeHtml(magicSig.split(" (")[0])}</div>`
+        : escapeHtml(magicHex);
+
+      const detailParts = [];
+      if (data.meta?.size_kb !== undefined) detailParts.push(`${data.meta.size_kb} KB`);
+      if (data.meta?.total_permissions) detailParts.push(`${data.meta.total_permissions} perms`);
+      if (data.meta?.dex_count) detailParts.push(`${data.meta.dex_count} DEX`);
+      if (data.meta?.contained_files !== undefined) detailParts.push(`${data.meta.contained_files} entries`);
+      if (data.isDemo) detailParts.push("Demo sample");
+      document.getElementById("res-details").textContent = detailParts.join(" • ") || "Static triage";
+
+      document.getElementById("res-sha256").textContent = data.sha256 || "—";
+
+      renderFlags();
+      renderRecovery(data.recovery_steps || []);
+
+      document.getElementById("empty-state").style.display = "none";
+      showEl("report-view");
+    }
+
+    function setFlagFilter(filter) {
+      activeFilter = filter;
+      document.querySelectorAll(".filter-pill").forEach((el) => {
+        el.classList.toggle("is-active", el.getAttribute("data-filter") === filter);
+      });
+      renderFlags();
+    }
+
+    function renderFlags() {
+      const container = document.getElementById("flags-container");
+      const allFlags = (currentReport && currentReport.flags) || [];
+      const flags = activeFilter === "ALL"
+        ? allFlags
+        : allFlags.filter((f) => (f.severity || "HIGH").toUpperCase() === activeFilter);
+
+      document.getElementById("flags-count").textContent = String(allFlags.length);
+
+      if (allFlags.length === 0) {
+        container.innerHTML = `
+          <div class="clean-banner">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+            <span>No high-risk permissions, header spoofing, macros, or bytecode red flags detected during static inspection.</span>
+          </div>
+        `;
+        return;
+      }
+
+      if (flags.length === 0) {
+        container.innerHTML = `<p style="margin:6px 0; font-size:13px; color:var(--text-subtle);">No ${activeFilter.toLowerCase()}-severity indicators in this report.</p>`;
+        return;
+      }
+
+      const ul = document.createElement("ul");
+      ul.className = "flags-list";
+      flags.forEach((f) => {
+        const sev = (f.severity || "HIGH").toUpperCase();
+        const dotCls = sev === "MEDIUM" ? "flag-dot--medium" : "flag-dot--high";
+        const tagCls = sev === "MEDIUM" ? "tag--medium" : "tag--high";
+        const title = f.title || f.permission;
+        const li = document.createElement("li");
+        li.className = "flag-item";
+        li.innerHTML = `
+          <span class="flag-dot ${dotCls}" aria-hidden="true"></span>
+          <div style="min-width:0;">
+            <p class="flag-title">${escapeHtml(title)}</p>
+            <p class="flag-reason">${escapeHtml(f.reason)}</p>
+            <span class="flag-code">${escapeHtml(f.category ? f.category + " · " : "")}${escapeHtml(f.permission)}</span>
+          </div>
+          <span class="tag ${tagCls}">${escapeHtml(sev)}</span>
+        `;
+        ul.appendChild(li);
+      });
+      container.innerHTML = "";
+      container.appendChild(ul);
+    }
+
+    function renderRecovery(steps) {
+      const panel = document.getElementById("recovery-panel");
+      const list = document.getElementById("recovery-list");
+      if (!steps || steps.length === 0) {
+        hideEl("recovery-panel");
+        return;
+      }
+
+      list.classList.remove("is-collapsed");
+      list.innerHTML = "";
+      steps.forEach((step, idx) => {
+        const isObj = typeof step === "object" && step !== null;
+        const title = isObj ? step.title : `Step ${idx + 1}`;
+        const detail = isObj ? step.detail : String(step);
+        const li = document.createElement("li");
+        li.className = "recovery-item";
+        li.innerHTML = `
+          <label>
+            <input type="checkbox" onchange="updateRecoveryProgress()" />
+            <span>
+              <span class="rec-step-title">${escapeHtml(title)}</span>
+              <span class="rec-step-detail">${escapeHtml(detail)}</span>
+            </span>
+          </label>
+        `;
+        list.appendChild(li);
+      });
+      updateRecoveryProgress();
+      showEl("recovery-panel");
+    }
+
+    function updateRecoveryProgress() {
+      const items = document.querySelectorAll("#recovery-list .recovery-item");
+      let done = 0;
+      items.forEach((li) => {
+        const checked = li.querySelector("input[type='checkbox']").checked;
+        li.classList.toggle("is-done", checked);
+        if (checked) done++;
+      });
+      document.getElementById("recovery-progress").textContent = `${done} / ${items.length} done`;
+    }
+
+    function toggleRecoveryList() {
+      document.getElementById("recovery-list").classList.toggle("is-collapsed");
+    }
+
+    function resetReport() {
+      currentReport = null;
+      hideEl("report-view");
+      document.getElementById("empty-state").style.display = "block";
+    }
+
+    async function copySha256() {
+      if (!currentReport || !currentReport.sha256) return;
+      try {
+        await navigator.clipboard.writeText(currentReport.sha256);
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = currentReport.sha256;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      const btn = document.getElementById("copy-sha-btn");
+      btn.textContent = "Copied";
+      setTimeout(() => { btn.textContent = "Copy"; }, 1400);
+    }
+
+    function downloadReport() {
+      if (!currentReport) return;
+      if (billingState.plan === "free") {
+        openCheckout("pro", "Exporting forensic reports (.txt) is included with TapTwice Pro.");
+        return;
+      }
+      const lines = [
+        "TAPTWICE STATIC TRIAGE REPORT",
+        "==============================",
+        `File:        ${currentReport.filename}`,
+        `App / Name:  ${currentReport.app_name || currentReport.filename}`,
+        `Package/Fmt: ${currentReport.package_name || "N/A"}`,
+        `Risk Level:  ${currentReport.risk_level} (${currentReport.risk_score ?? 0}/100)`,
+        `SHA-256:     ${currentReport.sha256}`,
+        `Magic Bytes: ${currentReport.meta?.magic_hex || "N/A"}`,
+        "",
+        "THREAT INDICATORS",
+        "-----------------"
+      ];
+      if (!currentReport.flags || currentReport.flags.length === 0) {
+        lines.push("None detected.");
+      } else {
+        currentReport.flags.forEach((f) => {
+          lines.push(`[${f.severity || "HIGH"}] ${f.title || f.permission}: ${f.reason}`);
+        });
+      }
+      const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `TapTwice_Report_${currentReport.filename.replace(/[^\w.-]/g, "_")}.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    /* =====================================================================
+       Safe Link Unwrapper
+       ===================================================================== */
+    async function unwrapUrl() {
+      const input = document.getElementById("url-input");
+      hideEl("link-error");
+      hideEl("link-result");
+
+      const target = input.value.trim();
+      if (!target) {
+        const err = document.getElementById("link-error");
+        err.textContent = "Paste a shortened or suspicious URL first.";
+        showEl("link-error");
+        return;
+      }
+
+      if (!canRunCustomScan()) {
+        openCheckout("pro", "You've used all 5 free custom scans today. Upgrade to Pro for unlimited link checks.");
+        return;
+      }
+
+      showEl("link-loading");
+      document.getElementById("unwrap-btn").disabled = true;
+
+      const formData = new FormData();
+      formData.append("url", target);
+
+      try {
+        const res = await fetch("/unwrap-url", { method: "POST", body: formData });
+        const text = await res.text();
+        let data;
+        try { data = JSON.parse(text); } catch {
+          throw new Error(`Backend unavailable (${res.status}). Start FastAPI or click a demo chain above.`);
+        }
+        if (!res.ok) throw new Error(data.detail || "Could not trace redirect chain.");
+        consumeScanQuota();
+        renderLinkResult(data);
+      } catch (err) {
+        const errEl = document.getElementById("link-error");
+        errEl.textContent = err.message;
+        showEl("link-error");
+      } finally {
+        hideEl("link-loading");
+        document.getElementById("unwrap-btn").disabled = false;
+      }
+    }
+
+    function loadSampleUrl(key) {
+      const sample = SAMPLE_URLS[key];
+      if (!sample) return;
+      document.getElementById("url-input").value = sample.original_url;
+      hideEl("link-error");
+      hideEl("link-result");
+      showEl("link-loading");
+      setTimeout(() => {
+        hideEl("link-loading");
+        renderLinkResult(sample);
+      }, 240);
+    }
+
+    function renderLinkResult(data) {
+      document.getElementById("link-final-url").textContent = data.final_url;
+      document.getElementById("link-meta").textContent =
+        `${data.redirect_count} redirect${data.redirect_count === 1 ? "" : "s"} • HTTP ${data.status_code}`;
+
+      const lvl = (data.risk_level || "LOW").toUpperCase();
+      const tag = document.getElementById("link-verdict-tag");
+      tag.className = `tag tag--${lvl.toLowerCase()}`;
+      tag.textContent = `${lvl} Risk`;
+
+      const signalsWrap = document.getElementById("link-signals-wrap");
+      const signalsList = document.getElementById("link-signals");
+      const signals = data.signals || [];
+      if (signals.length > 0) {
+        signalsList.innerHTML = signals.map((s) => {
+          const dot = s.severity === "HIGH" ? "flag-dot--high" : "flag-dot--medium";
+          const st = s.severity === "HIGH" ? "tag--high" : "tag--medium";
+          return `
+            <li class="flag-item">
+              <span class="flag-dot ${dot}"></span>
+              <div>
+                <p class="flag-title">${escapeHtml(s.title)}</p>
+                <p class="flag-reason">${escapeHtml(s.reason)}</p>
+              </div>
+              <span class="tag ${st}">${escapeHtml(s.severity)}</span>
+            </li>
+          `;
+        }).join("");
+        signalsWrap.style.display = "block";
+      } else {
+        signalsWrap.style.display = "none";
+      }
+
+      const hops = data.hop_details || (data.hops || []).map((u) => ({ url: u, status_code: "" }));
+      const list = document.getElementById("link-hops");
+      const finalHopClass = lvl === "HIGH" ? "hop-node--final-high" : lvl === "MEDIUM" ? "hop-node--final-medium" : "hop-node--final";
+      list.innerHTML = hops.map((h, i) => {
+        const isLast = i === hops.length - 1;
+        return `
+          <li class="timeline-hop">
+            <span class="hop-node ${isLast ? finalHopClass : ""}">${i + 1}</span>
+            <span class="hop-url ${isLast ? "hop-url--final" : ""}">${escapeHtml(h.url)}</span>
+            <span class="hop-status">${h.status_code ? "HTTP " + escapeHtml(String(h.status_code)) : (isLast ? "FINAL" : "HOP")}</span>
+          </li>
+        `;
+      }).join("");
+
+      showEl("link-result");
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+    /* =====================================================================
+       Minimal Paywall, Daily Quota & Demo Checkout
+       ===================================================================== */
+    const FREE_DAILY_LIMIT = 5;
+    const PLAN_CATALOG = [
+      {
+        id: "free",
+        name: "Free",
+        tagline: "Everyday safety for students & individuals.",
+        price: { NPR: { monthly: 0, annual: 0 }, USD: { monthly: 0, annual: 0 } },
+        features: [
+          "5 custom file / link scans per day",
+          "APK X-Ray, PDF, ZIP & Office triage",
+          "Magic-byte & brand impersonation checks",
+          "Emergency recovery checklist"
+        ]
+      },
+      {
+        id: "pro",
+        name: "Pro",
+        tagline: "Unlimited triage & exportable forensic reports.",
+        recommended: true,
+        price: { NPR: { monthly: 199, annual: 159 }, USD: { monthly: 1.99, annual: 1.50 } },
+        features: [
+          "Unlimited daily file & link scans",
+          "Export reports (.txt & .json)",
+          "Priority deep DEX bytecode scanning",
+          "Telegram / WhatsApp bot alerts (roadmap)"
+        ]
+      },
+      {
+        id: "shield",
+        name: "API Shield",
+        tagline: "For teams, SMEs, wallets & HR portals.",
+        price: { NPR: { monthly: 1499, annual: 1199 }, USD: { monthly: 12, annual: 9.5 } },
+        features: [
+          "REST API access (10,000 scans / mo)",
+          "Fake-app alerts (eSewa, Khalti, banks)",
+          "Custom official package allowlist",
+          "Priority incident response playbook"
+        ]
+      }
+    ];
+
+    let billingCycle = "monthly";
+    let billingCurrency = "NPR";
+    let selectedPayMethod = "esewa";
+    let pendingPlanId = "pro";
+
+    function todayKey() {
+      return new Date().toISOString().slice(0, 10);
+    }
+
+    function loadBillingState() {
+      const defaults = { plan: "free", cycle: "monthly", licenseKey: "", scansUsed: 0, date: todayKey() };
+      try {
+        const raw = localStorage.getItem("taptwice-billing");
+        if (!raw) return defaults;
+        const parsed = { ...defaults, ...JSON.parse(raw) };
+        if (parsed.date !== todayKey()) {
+          parsed.scansUsed = 0;
+          parsed.date = todayKey();
+        }
+        return parsed;
+      } catch {
+        return defaults;
+      }
+    }
+
+    let billingState = loadBillingState();
+
+    function saveBillingState() {
+      try { localStorage.setItem("taptwice-billing", JSON.stringify(billingState)); } catch {}
+    }
+
+    function formatPrice(planId, curr = billingCurrency, cycle = billingCycle) {
+      const p = PLAN_CATALOG.find((x) => x.id === planId) || PLAN_CATALOG[0];
+      const val = p.price[curr][cycle];
+      if (curr === "NPR") return `NPR ${val.toLocaleString("en-US")}`;
+      return `$${Number.isInteger(val) ? val : val.toFixed(2)}`;
+    }
+
+    function canRunCustomScan() {
+      if (billingState.plan !== "free") return true;
+      return billingState.scansUsed < FREE_DAILY_LIMIT;
+    }
+
+    function consumeScanQuota() {
+      if (billingState.plan !== "free") return;
+      billingState.date = todayKey();
+      billingState.scansUsed = Math.min(FREE_DAILY_LIMIT, billingState.scansUsed + 1);
+      saveBillingState();
+      updateBillingUI();
+    }
+
+    function setBillingCycle(cycle) {
+      billingCycle = cycle;
+      document.getElementById("cycle-monthly").classList.toggle("is-active", cycle === "monthly");
+      document.getElementById("cycle-annual").classList.toggle("is-active", cycle === "annual");
+      renderPricingGrid();
+    }
+
+    function setCurrency(curr) {
+      billingCurrency = curr;
+      document.getElementById("curr-npr").classList.toggle("is-active", curr === "NPR");
+      document.getElementById("curr-usd").classList.toggle("is-active", curr === "USD");
+      renderPricingGrid();
+    }
+
+    function renderPricingGrid() {
+      const grid = document.getElementById("pricing-grid");
+      if (!grid) return;
+      const checkIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
+
+      grid.innerHTML = PLAN_CATALOG.map((plan) => {
+        const isCurrent = billingState.plan === plan.id;
+        const isRec = !!plan.recommended;
+        const priceStr = formatPrice(plan.id);
+        const periodLabel = plan.id === "free" ? "/ forever" : (billingCycle === "annual" ? "/ mo · billed yearly" : "/ month");
+        let btnHtml = "";
+        if (isCurrent) {
+          btnHtml = `<button type="button" class="btn btn-ghost btn-full" style="margin-top:0; opacity:0.78; background:var(--surface-2); color:var(--text-muted); cursor:default;" disabled>Current Plan</button>`;
+        } else if (plan.id === "free") {
+          btnHtml = `<button type="button" class="btn btn-ghost btn-full" style="margin-top:0;" onclick="resetPlanDemo()">Switch to Free</button>`;
+        } else {
+          const btnClass = isRec ? "btn btn-primary btn-full" : "btn btn-ghost btn-full";
+          btnHtml = `<button type="button" class="${btnClass}" style="margin-top:0;" onclick="openCheckout('${plan.id}')">Get ${escapeHtml(plan.name)}</button>`;
+        }
+
+        return `
+          <div class="price-card ${isRec ? "price-card--recommended" : ""}">
+            <div>
+              <div class="price-card-head">
+                <h3 class="price-name">${escapeHtml(plan.name)}</h3>
+                ${isRec ? `<span class="tag tag--low">Popular</span>` : ""}
+              </div>
+              <p class="price-tagline">${escapeHtml(plan.tagline)}</p>
+            </div>
+            <div class="price-amount">
+              <span class="price-value">${escapeHtml(priceStr)}</span>
+              <span class="price-period">${escapeHtml(periodLabel)}</span>
+            </div>
+            ${btnHtml}
+            <ul class="price-features">
+              ${plan.features.map((f) => `<li>${checkIcon}<span>${escapeHtml(f)}</span></li>`).join("")}
+            </ul>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function updateBillingUI() {
+      const pill = document.getElementById("plan-pill");
+      const pillText = document.getElementById("plan-pill-text");
+      const exportChip = document.getElementById("export-pro-chip");
+      const statusTitle = document.getElementById("sub-status-title");
+      const statusDetail = document.getElementById("sub-status-detail");
+      const licEl = document.getElementById("sub-license-key");
+      const resetBtn = document.getElementById("reset-plan-btn");
+
+      const remaining = Math.max(0, FREE_DAILY_LIMIT - billingState.scansUsed);
+      const activePlanObj = PLAN_CATALOG.find((p) => p.id === billingState.plan) || PLAN_CATALOG[0];
+
+      if (billingState.plan === "free") {
+        pill.classList.remove("is-paid");
+        pillText.textContent = `Free · ${remaining}/${FREE_DAILY_LIMIT} left`;
+        if (exportChip) exportChip.style.display = "inline";
+        statusTitle.textContent = "Current Plan: Free";
+        statusDetail.textContent = `${remaining} / ${FREE_DAILY_LIMIT} custom scans left today (Demo Samples unlimited)`;
+        licEl.style.display = "none";
+        resetBtn.style.display = "none";
+      } else {
+        pill.classList.add("is-paid");
+        pillText.textContent = `${activePlanObj.name} · Unlimited`;
+        if (exportChip) exportChip.style.display = "none";
+        statusTitle.textContent = `Current Plan: ${activePlanObj.name}`;
+        statusDetail.textContent = `Unlimited scans & report exports enabled`;
+        if (billingState.licenseKey) {
+          licEl.textContent = billingState.licenseKey;
+          licEl.style.display = "inline";
+        }
+        resetBtn.style.display = "inline-flex";
+      }
+      renderPricingGrid();
+    }
+
+    function openCheckout(planId, customSubtitle = "") {
+      pendingPlanId = planId;
+      const plan = PLAN_CATALOG.find((p) => p.id === planId) || PLAN_CATALOG[1];
+      document.getElementById("modal-title").textContent = `Upgrade to TapTwice ${plan.name}`;
+      document.getElementById("modal-sub").textContent = customSubtitle || plan.tagline;
+      document.getElementById("modal-plan-name").textContent = `TapTwice ${plan.name}`;
+      document.getElementById("modal-cycle-label").textContent = billingCycle === "annual" ? "Annual billing (-20%)" : "Monthly billing";
+      document.getElementById("modal-price").textContent = formatPrice(planId);
+      document.getElementById("checkout-submit-btn").textContent = `Activate ${plan.name} (Demo)`;
+      document.getElementById("checkout-submit-btn").disabled = false;
+      document.getElementById("checkout-modal").classList.add("is-open");
+    }
+
+    function closeCheckout() {
+      document.getElementById("checkout-modal").classList.remove("is-open");
+    }
+
+    function selectPayMethod(method) {
+      selectedPayMethod = method;
+      document.querySelectorAll(".pay-method").forEach((b) => {
+        b.classList.toggle("is-selected", b.getAttribute("data-method") === method);
+      });
+    }
+
+    async function completeDemoCheckout() {
+      const btn = document.getElementById("checkout-submit-btn");
+      btn.disabled = true;
+      btn.textContent = "Activating…";
+      const email = document.getElementById("checkout-email").value.trim();
+
+      let licenseKey = `TT-${pendingPlanId.toUpperCase()}-${Math.random().toString(16).slice(2, 6).toUpperCase()}-${Math.random().toString(16).slice(2, 6).toUpperCase()}`;
+
+      try {
+        const fd = new FormData();
+        fd.append("plan_id", pendingPlanId);
+        fd.append("billing_cycle", billingCycle);
+        fd.append("payment_method", selectedPayMethod);
+        fd.append("email", email);
+        const res = await fetch("/billing/checkout-demo", { method: "POST", body: fd });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.license_key) licenseKey = data.license_key;
+        }
+      } catch {
+        // Offline / static preview fallback uses generated demo license key
+      }
+
+      billingState.plan = pendingPlanId;
+      billingState.cycle = billingCycle;
+      billingState.licenseKey = licenseKey;
+      saveBillingState();
+      updateBillingUI();
+      closeCheckout();
+    }
+
+    function resetPlanDemo() {
+      billingState = { plan: "free", cycle: "monthly", licenseKey: "", scansUsed: 0, date: todayKey() };
+      saveBillingState();
+      updateBillingUI();
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeCheckout();
+    });
+
+    updateBillingUI();
+  </script>
+</body>
+</html>
