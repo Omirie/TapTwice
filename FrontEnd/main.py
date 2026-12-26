@@ -5,6 +5,7 @@ from fastapi import FastAPI, File, Form, UploadFile, HTTPException
 from fastapi.responses import FileResponse
 from pyaxmlparser import APK
 import httpx
+from pathlib import Path
 
 app = FastAPI(title="Gutcheck")
 
@@ -30,12 +31,13 @@ KNOWN_APPS = {
 }
 
 
+FRONTEND_HTML = Path(__file__).resolve().parent / "norm.html"
+
 @app.get("/")
 async def serve_frontend():
-    if os.path.exists("index.html"):
-        return FileResponse("index.html")
-    return {"status": "Gutcheck API is running. Add index.html to see the UI."}
-
+    if FRONTEND_HTML.exists():
+        return FileResponse(FRONTEND_HTML)
+    return {"status": f"Could not find {FRONTEND_HTML}"}
 
 @app.post("/scan-apk")
 async def scan_apk(
@@ -120,3 +122,4 @@ async def unwrap_url(url: str = Form(...)):
             }
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Could not unwrap URL: {str(e)}")
+    
