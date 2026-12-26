@@ -80,20 +80,22 @@ async def scan_apk(file: UploadFile = File(...)):
 
 @app.post("/unwrap-url")
 async def unwrap_url(url: str = Form(...)):
-    if not url.startswith(("http://", "https://")):
-        url = "https://" + url
+    target = url.strip()
+    if not target.startswith(("http://", "https://")):
+        target = "https://" + target
 
     try:
-        async with httpx.AsyncClient(follow_redirects=True, timeout=8.0) as client:
-            resp = await client.get(url)
-            hops = [str(r.url) for r in resp.history] + [str(resp.url)]
-            return {
-                "original_url": url,
-                "final_url": str(resp.url),
-                "redirect_count": len(resp.history),
-                "hops": hops,
-                "status_code": resp.status_code,
-            }
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Could not unwrap URL: {str(e)}")
-    
+        async with httpx.AsyncClient(follow_redirects=True, timeout=10.0) as client:
+            resp = await client.get(target, headers={"User-Agent": "TapTwice-LinkInspector/1.0"})
+
+        hops = [str(r.url) for r in resp.history] + [str(resp.url)]
+
+        return {
+            "original_url": target,
+            "final_url": str(resp.url),
+            "redirect_count": len(resp.history),
+            "status_code": resp.status_code,
+            "hops": hops,
+        }
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=400, detail=f"Could not reach URL: {str(e)}")
